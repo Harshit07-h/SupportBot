@@ -10,6 +10,7 @@ except ImportError:
 import os
 import re
 import secrets
+import logging
 from pathlib import Path
 
 import streamlit as st
@@ -17,6 +18,34 @@ import streamlit as st
 # Streamlit 1.68 removed that alias, and cache_data is equivalent here.
 if not hasattr(st, "cache"):
     st.cache = st.cache_data
+
+
+def _load_cloud_secrets_into_environment() -> None:
+    """Expose Streamlit Cloud secrets to integrations that read os.environ."""
+    secret_names = (
+        "GROQ_API_KEY",
+        "GROQ_MODEL",
+        "COOKIE_ENCRYPTION_KEY",
+        "LANGSMITH_TRACING",
+        "LANGSMITH_API_KEY",
+        "LANGSMITH_PROJECT",
+        "LANGCHAIN_TRACING_V2",
+        "LANGCHAIN_API_KEY",
+        "LANGCHAIN_PROJECT",
+    )
+    try:
+        cloud_secrets = st.secrets
+        for name in secret_names:
+            value = cloud_secrets.get(name)
+            if value is not None and str(value).strip() and not os.getenv(name):
+                os.environ[name] = str(value)
+    except Exception:
+        # Local runs without a secrets.toml file should continue to use .env.
+        return
+
+
+_load_cloud_secrets_into_environment()
+
 from streamlit_cookies_manager import EncryptedCookieManager
 
 import auth
@@ -457,7 +486,11 @@ def show_chat() -> None:
                     response = FALLBACK_ANSWER
                 db.add_message(conversation_id, user_id, "assistant", response, sources)
             except Exception:
-                error = "I couldn't complete that request. Please retry; your chat is still available."
+                logging.exception("Answer generation failed before streaming.")
+                if not os.getenv("GROQ_API_KEY", "").strip():
+                    error = "Groq API key is missing. Add GROQ_API_KEY in the Streamlit Cloud app's Settings > Secrets, then retry."
+                else:
+                    error = "I couldn't complete that request. Please retry; your chat is still available."
                 st.error(error)
                 db.add_message(conversation_id, user_id, "assistant", error)
         st.rerun()
