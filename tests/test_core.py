@@ -61,6 +61,42 @@ def test_retrieval_is_user_and_conversation_scoped(monkeypatch):
     assert {"document_id": "doc-11"} in captured["filter"]["$and"]
 
 
+def test_retrieval_searches_preloaded_documents(monkeypatch):
+    pytest.importorskip("langchain_groq")
+    import rag
+    from langchain_core.documents import Document
+
+    class Store:
+        def similarity_search_with_score(self, query, k, filter):
+            assert query == "what is the pricing?"
+            assert {"user_id": "system"} in filter["$and"]
+            return [(
+                Document(
+                    page_content="The Plus plan costs $18 per month.",
+                    metadata={
+                        "user_id": "system",
+                        "conversation_id": "global",
+                        "document_id": "pricing-doc",
+                        "filename": "Pricing_Information.md",
+                        "page": 1,
+                    },
+                ),
+                0.5,
+            )]
+
+    monkeypatch.setattr(rag.db, "list_documents", lambda _uid: [])
+    monkeypatch.setattr(
+        rag.preloaded_kb,
+        "list_documents",
+        lambda: [{"id": "pricing-doc", "filename": "Pricing_Information.md", "conversation_id": None, "preloaded": True}],
+    )
+    monkeypatch.setattr(rag.preloaded_kb, "collection", lambda: Store())
+
+    result = rag.retrieve(3, "conversation-3", "what is the pricing?")
+    assert len(result) == 1
+    assert result[0][0].metadata["filename"] == "Pricing_Information.md"
+
+
 def test_out_of_scope_question_uses_fallback_without_calling_llm(monkeypatch):
     pytest.importorskip("langchain_groq")
     import rag

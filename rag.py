@@ -1,5 +1,6 @@
 """Grounded retrieval and answer generation."""
 
+import logging
 import time
 from typing import Any, Iterator
 
@@ -37,6 +38,11 @@ def _search_documents(store: Any, user_id: int | None, docs: list[dict[str, Any]
         # normalized, so cosine similarity is exactly 1 - squared_l2 / 2.
         results = store.similarity_search_with_score(question, k=TOP_K, filter=where)
     except Exception:
+        logging.exception(
+            "Chroma search failed (user_scope=%s, candidate_documents=%d).",
+            expected_user_id,
+            len(document_ids),
+        )
         return []
     accepted = []
     allowed_scopes = {doc["conversation_id"] or "global" for doc in docs}
@@ -47,6 +53,20 @@ def _search_documents(store: Any, user_id: int | None, docs: list[dict[str, Any]
                 and doc.metadata.get("conversation_id") in allowed_scopes
                 and doc.metadata.get("document_id") in document_ids):
             accepted.append((doc, score))
+    if not accepted:
+        best_score = max(
+            (max(0.0, min(1.0, 1.0 - float(distance) / 2.0)) for _, distance in results),
+            default=None,
+        )
+        logging.warning(
+            "No chunks passed the retrieval threshold (user_scope=%s, candidate_documents=%d, "
+            "raw_results=%d, best_score=%s, threshold=%.3f).",
+            expected_user_id,
+            len(document_ids),
+            len(results),
+            "none" if best_score is None else f"{best_score:.3f}",
+            threshold,
+        )
     return accepted
 
 
@@ -162,6 +182,7 @@ def answer_stream(user_id: int, conversation_id: str, question: str, history: li
                     yield "\n\n" + _citation_block(sources)
                 return
             except Exception as exc:
+                logging.exception("Groq answer request failed (attempt %d of 2).", attempt + 1)
                 # Nothing is yielded until the full response is checked, so retrying
                 # cannot duplicate partial answer text in the chat.
                 if attempt == 0:
