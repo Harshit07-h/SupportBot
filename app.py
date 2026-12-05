@@ -69,8 +69,8 @@ st.markdown(
     """
     <style>
     [data-testid="stSidebar"] {
-        min-width: 300px;
-        max-width: 300px;
+        min-width: 500px;
+        max-width: 700px;
     }
     [data-testid="stSidebar"] .st-key-profile_footer {
         position: sticky;
