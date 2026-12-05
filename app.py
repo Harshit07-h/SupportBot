@@ -68,9 +68,14 @@ if not COOKIE_MANAGER.ready():
 st.markdown(
     """
     <style>
+    [data-testid="stSidebar"] {
+        min-width: 300px;
+        max-width: 300px;
+    }
     [data-testid="stSidebar"] .st-key-profile_footer {
         position: sticky;
         bottom: 0;
+        
         z-index: 100;
         padding: 0.65rem 0 0.35rem;
         margin-top: 1rem;
