@@ -27,6 +27,16 @@ Copy-Item .env.example .env
 
 Open `.env` and add your `GROQ_API_KEY`. LangSmith tracing is configured with `LANGSMITH_TRACING`, `LANGSMITH_API_KEY`, and `LANGSMITH_PROJECT`; tracing needs a valid API key. The `LANGCHAIN_*` aliases are also included for compatibility. Keep your keys in `.env` and out of Git.
 
+For Streamlit Community Cloud, add the key under your app's **Settings → Secrets** instead of relying on your local `.env`. For example:
+
+```toml
+GROQ_API_KEY = "your-groq-api-key"
+GROQ_MODEL = "openai/gpt-oss-120b"
+COOKIE_ENCRYPTION_KEY = "a-long-random-secret"
+```
+
+The app reads these values from Streamlit's secrets store. Save the settings, then retry the question. Never commit real keys to the repository.
+
 Start the app with:
 
 ```powershell
