@@ -1,0 +1,35 @@
+# streamlit==1.41.1
+# langchain==0.3.14
+# langchain-core==0.3.40
+# langchain-community==0.3.14
+# langchain-text-splitters==0.3.4
+# langchain-groq==0.2.3
+# langchain-chroma==0.2.1
+# langchain-huggingface==0.1.2
+# sentence-transformers==3.3.1
+# chromadb==0.6.3
+# python-docx==1.1.2
+# docx2txt==0.8
+# pypdf==5.1.0
+# bcrypt==4.2.1
+# python-dotenv==1.0.1
+# pytest==8.3.4
+
+streamlit
+langchain
+langchain-core
+langchain-community
+langchain-text-splitters
+langchain-groq
+langchain-chroma
+langchain-huggingface
+sentence-transformers
+chromadb
+python-docx
+docx2txt
+pypdf
+bcrypt
+python-dotenv
+streamlit-cookies-manager==0.2.0
+pytest
+
