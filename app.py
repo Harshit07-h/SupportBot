@@ -12,15 +12,13 @@ import secrets
 import logging
 from pathlib import Path
 
-
-import streamlit as st
-
 ADMIN_EMAIL = "hasijaharshit4@gmail.com"
 
-DB_PATH = "data/support_bot.db"  # use the same path as in config.py
-
-
 def show_admin():
+    email = (st.session_state.get("email") or "").strip().lower()
+    if email != ADMIN_EMAIL.lower():
+        return
+
     with st.sidebar.expander("Admin"):
         pwd = st.text_input("Admin password", type="password", key="admin_pwd")
         if not pwd:
@@ -35,7 +33,6 @@ def show_admin():
                 f,
                 file_name="support_bot.db",
             )
-
 
 import streamlit as st
 # streamlit-cookies-manager 0.2.0 uses st.cache for its derived Fernet key;
