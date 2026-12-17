@@ -12,32 +12,29 @@ import secrets
 import logging
 from pathlib import Path
 
-import sqlite3
-import pandas as pd
+
 import streamlit as st
 
 ADMIN_EMAIL = "hasijaharshit4@gmail.com"
 
 DB_PATH = "data/support_bot.db"  # use the same path as in config.py
 
+
 def show_admin():
-    if st.session_state.get("email") != ADMIN_EMAIL:
-        return
     with st.sidebar.expander("Admin"):
         pwd = st.text_input("Admin password", type="password", key="admin_pwd")
-        if pwd and pwd == st.secrets.get("ADMIN_PASSWORD"):
-            conn = sqlite3.connect(DB_PATH)
-            users = pd.read_sql(
-                "SELECT id, name, email, created_at FROM users", conn
-            )
-            conn.close()
-            st.dataframe(users)
-
-            with open(DB_PATH, "rb") as f:
-                st.download_button("Download database", f, file_name="support_bot.db")
-        elif pwd:
+        if not pwd:
+            return
+        if pwd != st.secrets.get("ADMIN_PASSWORD"):
             st.error("Wrong password")
+            return
 
+        with open("data/support_bot.db", "rb") as f:
+            st.download_button(
+                "Download database",
+                f,
+                file_name="support_bot.db",
+            )
 
 
 import streamlit as st
