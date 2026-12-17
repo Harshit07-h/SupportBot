@@ -1,4 +1,4 @@
-# Runtime dependencies pinned to the versions checked with Python 3.12.
+
 streamlit==1.68.0
 langchain-core==1.8.5
 langchain-community==0.4.2
@@ -15,5 +15,6 @@ bcrypt==5.1.0
 python-dotenv==1.2.4
 streamlit-cookies-manager==0.2.0
 
-# Test dependency
 pytest==9.2.0
+
+pandas
