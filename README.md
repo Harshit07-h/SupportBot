@@ -37,6 +37,34 @@ COOKIE_ENCRYPTION_KEY = "a-long-random-secret"
 
 The app reads these values from Streamlit's secrets store. Save the settings, then retry the question. Never commit real keys to the repository.
 
+## Password reset and Google sign-in
+
+Password reset sends a single-use link that expires after 30 minutes. Configure an SMTP provider in `.env` locally or in the app's Streamlit Secrets. Use the public app URL in `APP_BASE_URL` when deployed. Port 465 uses TLS directly, and other ports use STARTTLS.
+
+```toml
+APP_BASE_URL = "https://supportbot-ai.streamlit.app"
+SMTP_HOST = "your-smtp-host"
+SMTP_PORT = "587"
+SMTP_USERNAME = "your-smtp-username"
+SMTP_PASSWORD = "your-smtp-password"
+SMTP_FROM = "support@example.com"
+```
+
+For Google sign-in, create a Google OAuth client and register the app's callback URL, such as `https://supportbot-ai.streamlit.app/oauth2callback`. Add the following to Streamlit Secrets or to the local `.streamlit/secrets.toml` file. Keep any top-level settings above the `[auth]` section.
+
+```toml
+[auth]
+redirect_uri = "https://supportbot-ai.streamlit.app/oauth2callback"
+cookie_secret = "a-long-random-secret-for-streamlit-auth"
+
+[auth.google]
+client_id = "your-google-client-id"
+client_secret = "your-google-client-secret"
+server_metadata_url = "https://accounts.google.com/.well-known/openid-configuration"
+```
+
+Use `http://localhost:8501/oauth2callback` for a local OAuth client. If an existing password account uses the same email, the user must enter its password once to link Google sign-in. The buttons become available when their settings are present. See the [Streamlit Google sign-in guide](https://docs.streamlit.io/develop/tutorials/authentication/google).
+
 Start the app with:
 
 ```powershell

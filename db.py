@@ -66,6 +66,16 @@ def init_db() -> None:
             created_at TEXT NOT NULL,
             expires_at TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS password_resets (
+            user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+            token_hash TEXT NOT NULL UNIQUE,
+            created_at TEXT NOT NULL,
+            expires_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS google_identities (
+            subject TEXT PRIMARY KEY,
+            user_id INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE
+        );
         CREATE INDEX IF NOT EXISTS idx_conversations_user ON conversations(user_id, created_at DESC);
         CREATE INDEX IF NOT EXISTS idx_messages_conversation ON messages(conversation_id, id);
         CREATE INDEX IF NOT EXISTS idx_documents_user ON documents(user_id, created_at DESC);
@@ -90,6 +100,69 @@ def get_user(email: str) -> dict[str, Any] | None:
     with connect() as conn:
         row = conn.execute("SELECT * FROM users WHERE email = ? COLLATE NOCASE", (email.strip(),)).fetchone()
         return dict(row) if row else None
+
+
+def get_user_by_id(user_id: int) -> dict[str, Any] | None:
+    with connect() as conn:
+        row = conn.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone()
+        return dict(row) if row else None
+
+
+def create_password_reset(user_id: int, token: str) -> bool:
+    """Store a single-use token hash, allowing at most one request per minute."""
+    now = datetime.now(timezone.utc)
+    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    with connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        previous = conn.execute("SELECT created_at FROM password_resets WHERE user_id=?", (user_id,)).fetchone()
+        if previous and datetime.fromisoformat(previous["created_at"]) > now - timedelta(seconds=60):
+            return False
+        conn.execute("""INSERT INTO password_resets(user_id,token_hash,created_at,expires_at) VALUES(?,?,?,?)
+            ON CONFLICT(user_id) DO UPDATE SET token_hash=excluded.token_hash,
+            created_at=excluded.created_at, expires_at=excluded.expires_at""",
+            (user_id, token_hash, now.isoformat(), (now + timedelta(minutes=30)).isoformat()))
+    return True
+
+
+def discard_password_reset(token: str) -> None:
+    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    with connect() as conn:
+        conn.execute("DELETE FROM password_resets WHERE token_hash=?", (token_hash,))
+
+
+def reset_password(token: str, password_hash: str) -> bool:
+    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    with connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute("SELECT user_id FROM password_resets WHERE token_hash=? AND expires_at>?",
+                           (token_hash, _now())).fetchone()
+        if not row:
+            return False
+        conn.execute("UPDATE users SET password_hash=? WHERE id=?", (password_hash, row["user_id"]))
+        conn.execute("DELETE FROM password_resets WHERE user_id=?", (row["user_id"],))
+        conn.execute("DELETE FROM auth_sessions WHERE user_id=?", (row["user_id"],))
+    return True
+
+
+def get_google_user(subject: str) -> dict[str, Any] | None:
+    with connect() as conn:
+        row = conn.execute("SELECT u.* FROM users u JOIN google_identities g ON g.user_id=u.id WHERE g.subject=?",
+                           (subject,)).fetchone()
+        return dict(row) if row else None
+
+
+def create_google_user(subject: str, email: str, name: str, password_hash: str) -> int:
+    with connect() as conn:
+        cur = conn.execute("INSERT INTO users(name,email,password_hash,created_at) VALUES(?,?,?,?)",
+                           (name, email.strip().lower(), password_hash, _now()))
+        user_id = int(cur.lastrowid)
+        conn.execute("INSERT INTO google_identities(subject,user_id) VALUES(?,?)", (subject, user_id))
+    return user_id
+
+
+def link_google_user(subject: str, user_id: int) -> None:
+    with connect() as conn:
+        conn.execute("INSERT INTO google_identities(subject,user_id) VALUES(?,?)", (subject, user_id))
 
 
 def create_auth_session(user_id: int, conversation_id: str | None = None) -> str:

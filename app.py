@@ -53,6 +53,12 @@ def _load_cloud_secrets_into_environment() -> None:
         "LANGCHAIN_TRACING_V2",
         "LANGCHAIN_API_KEY",
         "LANGCHAIN_PROJECT",
+        "APP_BASE_URL",
+        "SMTP_HOST",
+        "SMTP_PORT",
+        "SMTP_USERNAME",
+        "SMTP_PASSWORD",
+        "SMTP_FROM",
     )
     try:
         cloud_secrets = st.secrets
@@ -72,6 +78,7 @@ from streamlit_cookies_manager import EncryptedCookieManager
 import auth
 import db
 import ingest
+import password_reset
 import preloaded_kb
 from config import ALLOWED_EXTENSIONS, FALLBACK_ANSWER, MAX_FILE_BYTES
 from rag import answer_stream
@@ -171,9 +178,13 @@ def _display_name(email: str, name: str | None = None) -> str:
 
 
 def _restore_login_from_cookie() -> None:
-    if st.session_state.user_id is not None:
-        return
     token = COOKIE_MANAGER.get(COOKIE_NAME)
+    if st.session_state.user_id is not None:
+        user = db.get_auth_session_user(token)
+        if user and int(user["id"]) == st.session_state.user_id:
+            return
+        for key in ("user_id", "email", "name", "conversation_id"):
+            st.session_state[key] = None
     if not token:
         return
     user = db.get_auth_session_user(token)
@@ -199,6 +210,96 @@ def _restore_login_from_cookie() -> None:
 def _set_active_conversation(user_id: int, conversation_id: str) -> None:
     st.session_state.conversation_id = conversation_id
     db.set_auth_session_conversation(COOKIE_MANAGER.get(COOKIE_NAME), conversation_id)
+
+
+def _finish_login(user_id: int, email: str) -> None:
+    user = db.get_user_by_id(user_id)
+    if not user:
+        raise ValueError("Account not found.")
+    email = user["email"]
+    st.session_state.user_id = user_id
+    st.session_state.email = email.strip().lower()
+    st.session_state.name = _display_name(email, (user or {}).get("name"))
+    conversation_id = db.get_or_create_empty_conversation(user_id)
+    db.delete_auth_session(COOKIE_MANAGER.get(COOKIE_NAME))
+    COOKIE_MANAGER[COOKIE_NAME] = db.create_auth_session(user_id, conversation_id)
+    COOKIE_MANAGER.save()
+    st.session_state.conversation_id = conversation_id
+    st.rerun()
+
+
+def _google_configured() -> bool:
+    try:
+        return bool(st.secrets.get("auth", {}).get("google"))
+    except Exception:
+        return False
+
+
+def _google_login_flow() -> bool:
+    """Handle the identity returned by Streamlit's Google OIDC provider."""
+    if not st.user.get("is_logged_in", False):
+        return False
+    identity = st.user
+    subject = str(identity.get("sub", ""))
+    email = str(identity.get("email", "")).strip().lower()
+    issuer = str(identity.get("iss", ""))
+    verified = identity.get("email_verified") in (True, "true")
+    if not subject or not email or not verified or issuer not in {"https://accounts.google.com", "accounts.google.com"}:
+        st.error("Google did not provide a verified email address.")
+        if st.button("Return to login"):
+            st.logout()
+        return True
+    user_id = auth.google_login(subject, email, str(identity.get("name", "")))
+    if user_id is not None:
+        _finish_login(user_id, email)
+    st.info("An account already uses this email. Enter its password to link Google sign-in.")
+    with st.form("link_google_form"):
+        password = st.text_input("Existing account password", type="password")
+        submitted = st.form_submit_button("Link account", type="primary")
+    if submitted:
+        user_id = auth.link_google(subject, email, password)
+        if user_id is None:
+            st.error("Couldn't link the account. Check the password or use password reset.")
+        else:
+            _finish_login(user_id, email)
+    if st.button("Cancel Google sign-in"):
+        st.logout()
+    return True
+
+
+def _show_reset_password(token: str) -> None:
+    st.title("Reset password")
+    with st.form("reset_password_form"):
+        password = st.text_input("New password", type="password")
+        confirm = st.text_input("Confirm new password", type="password")
+        submitted = st.form_submit_button("Reset password", type="primary")
+    if submitted:
+        if password != confirm:
+            st.error("Passwords do not match.")
+        else:
+            try:
+                password_hash = auth.hash_password(password)
+                if db.reset_password(token, password_hash):
+                    db.delete_auth_session(COOKIE_MANAGER.get(COOKIE_NAME))
+                    try:
+                        del COOKIE_MANAGER[COOKIE_NAME]
+                        COOKIE_MANAGER.save()
+                    except KeyError:
+                        pass
+                    for key in ("user_id", "email", "name", "conversation_id"):
+                        st.session_state[key] = None
+                    st.query_params.clear()
+                    st.session_state.signup_notice = "Password reset. Please log in."
+                    if st.user.get("is_logged_in", False):
+                        st.logout()
+                    st.rerun()
+                else:
+                    st.error("This reset link has expired or has already been used.")
+            except ValueError as exc:
+                st.error(str(exc))
+    if st.button("Back to login"):
+        st.query_params.clear()
+        st.rerun()
 
 
 def _chat_markdown(title: str, messages: list[dict]) -> str:
@@ -286,6 +387,8 @@ def show_auth() -> None:
     signup_notice = st.session_state.pop("signup_notice", None)
     if signup_notice:
         st.success(signup_notice)
+    if _google_login_flow():
+        return
     login_tab, signup_tab = st.tabs(["Login", "Sign up"])
     with login_tab:
         with st.form("login_form"):
@@ -297,18 +400,23 @@ def show_auth() -> None:
             if user_id is None:
                 st.error("Email or password is incorrect.")
             else:
-                st.session_state.user_id = user_id
-                st.session_state.email = email.strip().lower()
-                user = db.get_user(st.session_state.email)
-                st.session_state.name = _display_name(st.session_state.email, (user or {}).get("name"))
                 st.session_state.pop("signup_notice", None)
-                conversation_id = db.get_or_create_empty_conversation(user_id)
-                db.delete_auth_session(COOKIE_MANAGER.get(COOKIE_NAME))
-                session_token = db.create_auth_session(user_id, conversation_id)
-                COOKIE_MANAGER[COOKIE_NAME] = session_token
-                COOKIE_MANAGER.save()
-                st.session_state.conversation_id = conversation_id
-                st.rerun()
+                _finish_login(user_id, email)
+        with st.expander("Forgot password?"):
+            if not password_reset.configured():
+                st.caption("Password reset is unavailable until email delivery is configured.")
+            else:
+                with st.form("forgot_password_form"):
+                    reset_email = st.text_input("Account email")
+                    request_link = st.form_submit_button("Send reset link")
+                if request_link:
+                    password_reset.request_reset(reset_email)
+                    st.success("If an account exists for that email, a reset link will be sent.")
+        google_ready = _google_configured()
+        if st.button("Sign in with Google", disabled=not google_ready, use_container_width=True):
+            st.login("google")
+        if not google_ready:
+            st.caption("Google sign-in is unavailable until OAuth is configured.")
     with signup_tab:
         with st.form("signup_form"):
             name = st.text_input("Name", key="signup_name")
@@ -458,6 +566,8 @@ def show_chat() -> None:
                     for key in ("user_id", "email", "name", "conversation_id"):
                         st.session_state[key] = None
                     st.session_state.profile_menu_open = False
+                    if st.user.get("is_logged_in", False):
+                        st.logout()
                     st.rerun()
 
     dialog = st.session_state.get("conversation_dialog")
@@ -516,6 +626,11 @@ def show_chat() -> None:
                 db.add_message(conversation_id, user_id, "assistant", error)
         st.rerun()
 
+
+reset_token = st.query_params.get("reset_token")
+if reset_token:
+    _show_reset_password(reset_token)
+    st.stop()
 
 _restore_login_from_cookie()
 
