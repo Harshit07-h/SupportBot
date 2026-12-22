@@ -2,7 +2,7 @@
 
 Document Support Bot is a small Streamlit app for asking questions about your documents. It uses retrieval-augmented generation (RAG): the app looks for relevant passages first, then asks the language model to answer from those passages. Answers include source files and page numbers. If the documents do not contain an answer, the bot says so instead of guessing.
 
-The app comes with a few sample help documents, and you can also upload your own. Sign up, start a chat, and try a question.
+The app comes with a few sample help documents, and you can also upload your own. Sign in with Google, start a chat, and try a question.
 
 ## What you need
 
@@ -37,18 +37,7 @@ COOKIE_ENCRYPTION_KEY = "a-long-random-secret"
 
 The app reads these values from Streamlit's secrets store. Save the settings, then retry the question. Never commit real keys to the repository.
 
-## Password reset and Google sign-in
-
-Password reset sends a single-use link that expires after 30 minutes. Configure an SMTP provider in `.env` locally or in the app's Streamlit Secrets. Use the public app URL in `APP_BASE_URL` when deployed. Port 465 uses TLS directly, and other ports use STARTTLS.
-
-```toml
-APP_BASE_URL = "https://supportbot-ai.streamlit.app"
-SMTP_HOST = "your-smtp-host"
-SMTP_PORT = "587"
-SMTP_USERNAME = "your-smtp-username"
-SMTP_PASSWORD = "your-smtp-password"
-SMTP_FROM = "support@example.com"
-```
+## Google sign-in
 
 For Google sign-in, create a Google OAuth client and register the app's callback URL, such as `https://supportbot-ai.streamlit.app/oauth2callback`. Add the following to Streamlit Secrets or to the local `.streamlit/secrets.toml` file. Keep any top-level settings above the `[auth]` section.
 
@@ -63,7 +52,7 @@ client_secret = "your-google-client-secret"
 server_metadata_url = "https://accounts.google.com/.well-known/openid-configuration"
 ```
 
-Use `http://localhost:8501/oauth2callback` for a local OAuth client. If an existing password account uses the same email, the user must enter its password once to link Google sign-in. The buttons become available when their settings are present. See the [Streamlit Google sign-in guide](https://docs.streamlit.io/develop/tutorials/authentication/google).
+Use `http://localhost:8501/oauth2callback` for a local OAuth client. If an existing password account uses the same email, the user must enter its password once to link Google sign-in. The button becomes available when the settings are present. See the [Streamlit Google sign-in guide](https://docs.streamlit.io/develop/tutorials/authentication/google).
 
 Start the app with:
 
@@ -71,7 +60,7 @@ Start the app with:
 streamlit run app.py
 ```
 
-Create an account in the browser, then sign in. The app keeps you signed in across refreshes with an encrypted browser cookie. It creates a local `COOKIE_ENCRYPTION_KEY` in `.env` if one is not already set. For a deployed app, set a stable random key in the deployment environment.
+Choose **Continue with Google** in the browser. The app keeps you signed in across refreshes with an encrypted browser cookie. It creates a local `COOKIE_ENCRYPTION_KEY` in `.env` if one is not already set. For a deployed app, set a stable random key in the deployment environment.
 
 ## Using the app
 
@@ -114,7 +103,7 @@ For a quick manual check, ask one question answered by a document and another wh
 app.py                 Streamlit login and chat interface
 knowledge_base/        Sample support documents
 cli.py                 Command-line retrieval check
-auth.py                Signup, login, and password hashing
+auth.py                Google account linking and password hashing
 db.py                  SQLite tables and database operations
 ingest.py              File loading, chunking, and user document storage
 preloaded_kb.py        Startup indexing for the shared sample documents
