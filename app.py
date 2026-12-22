@@ -234,11 +234,19 @@ def _finish_login(user_id: int, email: str) -> None:
     st.rerun()
 
 
-def _google_configured() -> bool:
+def _google_provider() -> str | None:
+    """Identify the configured Google OIDC provider without exposing secrets."""
     try:
-        return bool(st.secrets.get("auth", {}).get("google"))
+        settings = st.secrets.get("auth", {})
+        if not settings.get("redirect_uri") or not settings.get("cookie_secret"):
+            return None
+        for provider, name in ((settings.get("google", {}), "google"), (settings, "default")):
+            if (provider.get("client_id") and provider.get("client_secret")
+                    and provider.get("server_metadata_url") == "https://accounts.google.com/.well-known/openid-configuration"):
+                return name
     except Exception:
-        return False
+        pass
+    return None
 
 
 def _google_login_flow() -> bool:
@@ -355,11 +363,14 @@ def show_auth() -> None:
     st.write("Use your Google account to continue.")
     if _google_login_flow():
         return
-    google_ready = _google_configured()
-    if st.button("Continue with Google", type="primary", disabled=not google_ready):
-        st.login("google")
-    if not google_ready:
-        st.caption("Google sign-in is unavailable until OAuth is configured.")
+    google_provider = _google_provider()
+    if st.button("Continue with Google", type="primary", disabled=google_provider is None):
+        if google_provider == "google":
+            st.login("google")
+        else:
+            st.login()
+    if google_provider is None:
+        st.caption("Google OAuth settings could not be read. Check redirect_uri, cookie_secret, client_id, client_secret and server_metadata_url in Streamlit Secrets.")
 
 
 def show_chat() -> None:
