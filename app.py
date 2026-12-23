@@ -463,11 +463,11 @@ def show_chat() -> None:
                     st.caption(error)
 
         st.markdown("**User uploaded**")
-        docs = db.list_documents(user_id)
+        docs = [doc for doc in db.list_documents(user_id) if doc["conversation_id"] in (None, conversation_id)]
         if not docs:
             st.caption("No documents yet.")
         for doc in docs:
-            scope_label = "Knowledge base" if doc["conversation_id"] is None else "This chat" if doc["conversation_id"] == conversation_id else "Another chat"
+            scope_label = "Knowledge base" if doc["conversation_id"] is None else "This chat"
             left, right = st.columns([4, 1])
             with left:
                 st.caption(f"📄 {doc['filename']} · {scope_label} · {doc['chunk_count']} chunks")
